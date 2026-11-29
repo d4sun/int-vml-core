@@ -414,3 +414,20 @@ export async function refundForBooking(bookingId: string) {
 
   return row
 }
+
+/** The places still free on a listing's first slot (E3-S2-02). */
+export async function remainingPlacesForListing(
+  listingId: string
+): Promise<number> {
+  const product = await db().product.findFirstOrThrow({
+    where: { listingId },
+    select: { id: true },
+  })
+  const slot = await db().availability.findFirstOrThrow({
+    where: { productId: product.id },
+    orderBy: { startAt: "asc" },
+    select: { remaining: true },
+  })
+
+  return slot.remaining
+}
