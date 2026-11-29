@@ -1,3 +1,4 @@
+import { rolesFor } from "@/lib/auth/vendor-permissions"
 import type { PrismaClient } from "@prisma/client"
 import { toNormalizedError } from "@/lib/actions/result"
 import {
@@ -74,7 +75,7 @@ export async function startOnboarding(
 
   const { vendorId } = parsed.data
   const db = deps.db ?? (await import("@/lib/prisma")).prisma
-  const actor = await requireVendorMember(vendorId, ["OWNER"], {
+  const actor = await requireVendorMember(vendorId, rolesFor("onboard"), {
     session,
     memberships: deps.memberships ?? prismaMembershipStore(db),
   })
