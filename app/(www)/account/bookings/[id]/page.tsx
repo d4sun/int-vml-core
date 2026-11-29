@@ -5,7 +5,8 @@ import { formatPence } from "@/lib/money/format"
 import { NotFoundError, UnauthenticatedError } from "@/lib/errors"
 import { getMyBooking, londonTime } from "@/lib/services/my-bookings"
 import { CancelItemForm } from "@/components/cart/cancel-item-form"
-import { cancelBookingItemAction } from "./actions"
+import { cancelBookingItemAction, submitReviewAction } from "./actions"
+import { ReviewForm } from "@/components/review/review-form"
 
 export const metadata: Metadata = {
   title: "Booking",
@@ -56,6 +57,22 @@ export default async function MyBookingPage({
             <p className="text-sm text-vml-ink">
               {item.status.toLowerCase().replace("_", " ")}
             </p>
+            {item.reviewable ? (
+              <ReviewForm
+                bookingId={booking.id}
+                itemId={item.id}
+                action={submitReviewAction}
+              />
+            ) : null}
+            {item.review ? (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {item.review.status === "APPROVED"
+                  ? "Your review is published."
+                  : item.review.status === "PENDING"
+                    ? "Your review is awaiting approval."
+                    : "Your review was not published."}
+              </p>
+            ) : null}
             {item.cancelOffer ? (
               <CancelItemForm
                 bookingId={booking.id}

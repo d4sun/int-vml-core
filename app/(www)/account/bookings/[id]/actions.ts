@@ -1,5 +1,7 @@
 "use server"
 
+import { submitReview, type SubmittedReview } from "@/lib/services/review"
+
 import { revalidatePath } from "next/cache"
 import { runAction, type ActionState } from "@/lib/actions/result"
 import {
@@ -20,6 +22,29 @@ export async function cancelBookingItemAction(
   if (typeof bookingId === "string") {
     revalidatePath(`/account/bookings/${bookingId}`)
     revalidatePath("/account/bookings")
+  }
+
+  return result
+}
+
+export async function submitReviewAction(
+  _previous: ActionState<SubmittedReview> | null,
+  formData: FormData
+): Promise<ActionState<SubmittedReview>> {
+  const bookingId = formData.get("bookingId")
+  const rating = Number(formData.get("rating"))
+  const body = formData.get("body")
+
+  const result = await runAction(() =>
+    submitReview({
+      bookingItemId: String(formData.get("itemId") ?? ""),
+      rating,
+      ...(typeof body === "string" ? { body } : {}),
+    })
+  )
+
+  if (typeof bookingId === "string") {
+    revalidatePath(`/account/bookings/${bookingId}`)
   }
 
   return result

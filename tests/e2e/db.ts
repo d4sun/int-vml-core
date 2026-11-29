@@ -431,3 +431,23 @@ export async function remainingPlacesForListing(
 
   return slot.remaining
 }
+
+/** Marks a booking's places as fulfilled, as the vendor would after the visit (E3-S3-02). */
+export async function fulfilBookingForTourist(
+  bookingId: string
+): Promise<void> {
+  await db().bookingItem.updateMany({
+    where: { bookingId },
+    data: { status: "FULFILLED", fulfilledAt: new Date() },
+  })
+}
+
+/** Approves every pending review of a listing, as an admin would (E9-S3). */
+export async function approveReviewsForListing(
+  listingId: string
+): Promise<void> {
+  await db().review.updateMany({
+    where: { listingId, status: "PENDING" },
+    data: { status: "APPROVED" },
+  })
+}
