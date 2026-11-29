@@ -12,6 +12,7 @@ import { saveToTripAction } from "@/app/(www)/trips/actions"
 import { formatFromPrice, toListingCards } from "@/lib/listings/card"
 import { buildListingJsonLd, jsonLdScript } from "@/lib/listings/json-ld"
 import { getPublicListing } from "@/lib/listings/public"
+import { getApprovedReviews } from "@/lib/services/listing-reviews"
 import { searchListings } from "@/lib/search/service"
 import { getImageStorage } from "@/lib/storage"
 
@@ -50,6 +51,7 @@ export default async function ListingPage({
 
   if (!listing) notFound()
 
+  const reviews = await getApprovedReviews(listing.id)
   const url = `${appUrl()}/listings/${listing.slug}`
   const storage = getImageStorage()
 
@@ -215,6 +217,41 @@ export default async function ListingPage({
             </div>
           </aside>
         </div>
+
+        <section
+          aria-labelledby="reviews"
+          className="mt-12 rounded-2xl border border-border bg-card p-6"
+        >
+          <h2 id="reviews" className="text-xl font-bold text-vml-ink">
+            Reviews
+          </h2>
+          {reviews.count === 0 ? (
+            <p className="mt-3 text-sm text-muted-foreground">
+              No reviews yet.
+            </p>
+          ) : (
+            <>
+              <p className="mt-2 text-sm text-vml-ink">
+                {reviews.average?.toFixed(1)} average from {reviews.count}{" "}
+                {reviews.count === 1 ? "review" : "reviews"}
+              </p>
+              <ul className="mt-4 divide-y divide-border">
+                {reviews.items.map((review) => (
+                  <li key={review.id} className="py-4">
+                    <p className="text-sm font-semibold text-vml-ink">
+                      {review.author} · {review.rating}/5
+                    </p>
+                    {review.body ? (
+                      <p className="mt-1 text-sm whitespace-pre-line text-vml-ink">
+                        {review.body}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
       </main>
 
       <NearbyRail
