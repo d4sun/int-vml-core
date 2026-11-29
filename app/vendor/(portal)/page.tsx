@@ -20,6 +20,9 @@ export default async function VendorHomePage() {
         <Link href="/vendor/earnings" className="underline">
           Earnings
         </Link>
+        <Link href="/vendor/team" className="underline">
+          Team
+        </Link>
       </p>
     </SurfaceShell>
   )

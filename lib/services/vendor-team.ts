@@ -81,7 +81,13 @@ export async function addStaff(
 
   const user = await db.user.findUnique({
     where: { email: parsed.data.email },
-    select: { id: true, name: true, email: true, emailVerified: true },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      emailVerified: true,
+      platformRole: true,
+    },
   })
 
   if (!user || !user.emailVerified) {
@@ -95,6 +101,15 @@ export async function addStaff(
   }
 
   return db.$transaction(async (tx) => {
+    // The vendor area is open to VENDOR accounts only; a tourist added to a team
+    // becomes one. Other platform roles (admin) are left as they are.
+    if (user.platformRole === "TOURIST") {
+      await tx.user.update({
+        where: { id: user.id },
+        data: { platformRole: "VENDOR" },
+      })
+    }
+
     await tx.vendorMember.create({
       data: { userId: user.id, vendorId: parsed.data.vendorId, role: "STAFF" },
     })
