@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation"
 import { formatPence } from "@/lib/money/format"
 import { NotFoundError, UnauthenticatedError } from "@/lib/errors"
 import { getMyBooking, londonTime } from "@/lib/services/my-bookings"
+import { CancelItemForm } from "@/components/cart/cancel-item-form"
+import { cancelBookingItemAction } from "./actions"
 
 export const metadata: Metadata = {
   title: "Booking",
@@ -54,6 +56,15 @@ export default async function MyBookingPage({
             <p className="text-sm text-vml-ink">
               {item.status.toLowerCase().replace("_", " ")}
             </p>
+            {item.cancelOffer ? (
+              <CancelItemForm
+                bookingId={booking.id}
+                itemId={item.id}
+                refundPercent={item.cancelOffer.refundPercent}
+                subtotal={item.subtotal}
+                action={cancelBookingItemAction}
+              />
+            ) : null}
           </li>
         ))}
       </ul>

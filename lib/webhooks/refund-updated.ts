@@ -152,7 +152,12 @@ async function settleItemAndBooking(
     .filter((r) => r.status === "succeeded")
     .reduce((sum, r) => sum + r.amount, 0)
 
-  if (refunded >= item.subtotal && item.status !== "REFUNDED") {
+  // Only an item still on its booking is refunded and restocked here. A cancelled
+  // item already gave its places back when it was cancelled (E3-S2-02).
+  if (
+    refunded >= item.subtotal &&
+    (item.status === "CONFIRMED" || item.status === "FULFILLED")
+  ) {
     await tx.bookingItem.update({
       where: { id: item.id },
       data: { status: "REFUNDED" },
@@ -176,12 +181,14 @@ async function settleItemAndBooking(
     },
   })
 
-  const everyItemRefunded = booking.items.every((i) => i.status === "REFUNDED")
+  const everyItemRefunded = booking.items.every(
+    (i) => i.status === "REFUNDED" || i.status === "CANCELLED"
+  )
   const anyRefund = booking.items.some((i) =>
     i.refunds.some((r) => r.status === "succeeded")
   )
 
-  if (everyItemRefunded && booking.status !== "REFUNDED") {
+  if (everyItemRefunded && anyRefund && booking.status !== "REFUNDED") {
     await tx.booking.update({
       where: { id: booking.id },
       data: { status: "REFUNDED" },

@@ -5,6 +5,7 @@ import type {
 } from "@prisma/client"
 import { requireUser, type SessionSource } from "@/lib/auth/guards"
 import { NotFoundError } from "@/lib/errors"
+import { evaluateCancellation, policyFrom } from "@/lib/policy/cancellation"
 
 export type MyBookingItem = {
   id: string
@@ -15,6 +16,8 @@ export type MyBookingItem = {
   quantity: number
   subtotal: number
   status: BookingItemStatus
+  /** The refund share the visitor would get by cancelling now, or null if they cannot cancel (E3-S2-02). */
+  cancelOffer: { refundPercent: number } | null
 }
 
 export type MyBooking = {
@@ -47,6 +50,7 @@ const SELECT = {
       product: {
         select: {
           name: true,
+          policy: true,
           listing: { select: { title: true, slug: true } },
         },
       },
@@ -65,11 +69,15 @@ type Row = {
     subtotal: number
     status: BookingItemStatus
     availability: { startAt: Date }
-    product: { name: string; listing: { title: string; slug: string } }
+    product: {
+      name: string
+      policy: unknown
+      listing: { title: string; slug: string }
+    }
   }[]
 }
 
-function toBooking(row: Row): MyBooking {
+function toBooking(row: Row, now: Date): MyBooking {
   return {
     id: row.id,
     ref: row.id.slice(0, 8).toUpperCase(),
@@ -85,8 +93,25 @@ function toBooking(row: Row): MyBooking {
       quantity: item.quantity,
       subtotal: item.subtotal,
       status: item.status,
+      cancelOffer: cancelOfferFor(item, now),
     })),
   }
+}
+
+function cancelOfferFor(
+  item: Row["items"][number],
+  now: Date
+): { refundPercent: number } | null {
+  if (item.status !== "CONFIRMED") return null
+
+  const decision = evaluateCancellation({
+    now,
+    startAt: item.availability.startAt,
+    fulfilled: false,
+    policy: policyFrom(item.product.policy),
+  })
+
+  return decision.allowed ? { refundPercent: decision.refundPercent } : null
 }
 
 /** The signed-in visitor's own bookings, newest first (CR-1: nobody else's). */
@@ -102,7 +127,9 @@ export async function listMyBookings(
     select: SELECT,
   })
 
-  return rows.map(toBooking)
+  const now = new Date()
+
+  return rows.map((row) => toBooking(row, now))
 }
 
 /** One of the visitor's bookings. Someone else's booking is "not found", as a missing one is. */
@@ -120,7 +147,7 @@ export async function getMyBooking(
 
   if (!row) throw new NotFoundError("That booking was not found")
 
-  return toBooking(row)
+  return toBooking(row, new Date())
 }
 
 /** Slot times are shown in London time, as the site always does (CR-6). */
