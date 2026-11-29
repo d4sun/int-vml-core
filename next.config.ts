@@ -1,4 +1,5 @@
 import type { NextConfig } from "next"
+import { SECURITY_HEADERS } from "./lib/security/headers"
 
 const nextConfig: NextConfig = {
   images: {
@@ -8,6 +9,14 @@ const nextConfig: NextConfig = {
         hostname: "images.unsplash.com",
       },
     ],
+  },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: SECURITY_HEADERS.map((h) => ({ ...h })),
+      },
+    ]
   },
 }
 

@@ -58,6 +58,8 @@ export type AuthDeps = {
   /** Better Auth database adapter; see `prismaAuthDatabase` for production. */
   database: NonNullable<BetterAuthOptions["database"]>
   emailQueue: EmailQueue
+  /** Proxies whose forwarded client addresses are trusted for rate limits (X-02). */
+  trustedProxies?: string[]
   /** Public origin; used for cookies, email links and trusted origins. */
   baseURL: string
   secret: string
@@ -108,6 +110,9 @@ export function createAuth(deps: AuthDeps) {
     baseURL: deps.baseURL,
     secret: requireAuthSecret(deps.secret),
     trustedOrigins: [deps.baseURL],
+    advanced: {
+      ipAddress: { trustedProxies: deps.trustedProxies ?? [] },
+    },
     database: deps.database,
 
     user: {
