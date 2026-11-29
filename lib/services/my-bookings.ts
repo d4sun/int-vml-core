@@ -18,6 +18,10 @@ export type MyBookingItem = {
   status: BookingItemStatus
   /** The refund share the visitor would get by cancelling now, or null if they cannot cancel (E3-S2-02). */
   cancelOffer: { refundPercent: number } | null
+  /** The visitor's review of this place, if any (E3-S3-02). */
+  review: { status: "PENDING" | "APPROVED" | "REJECTED" } | null
+  /** A fulfilled place with no review yet can be reviewed (decision D2). */
+  reviewable: boolean
 }
 
 export type MyBooking = {
@@ -47,6 +51,7 @@ const SELECT = {
       subtotal: true,
       status: true,
       availability: { select: { startAt: true } },
+      review: { select: { status: true } },
       product: {
         select: {
           name: true,
@@ -69,6 +74,7 @@ type Row = {
     subtotal: number
     status: BookingItemStatus
     availability: { startAt: Date }
+    review: { status: "PENDING" | "APPROVED" | "REJECTED" } | null
     product: {
       name: string
       policy: unknown
@@ -94,6 +100,8 @@ function toBooking(row: Row, now: Date): MyBooking {
       subtotal: item.subtotal,
       status: item.status,
       cancelOffer: cancelOfferFor(item, now),
+      review: item.review,
+      reviewable: item.status === "FULFILLED" && item.review === null,
     })),
   }
 }
