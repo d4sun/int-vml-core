@@ -1,3 +1,4 @@
+import { rolesFor } from "@/lib/auth/vendor-permissions"
 import type { ListingStatus, PrismaClient } from "@prisma/client"
 import { toNormalizedError } from "@/lib/actions/result"
 import {
@@ -56,8 +57,8 @@ const SELECT = {
   status: true,
 } as const
 
-/** Owners and staff both manage listings; the vendor's team is E7. */
-const ROLES = ["OWNER", "STAFF"] as const
+/** Owners and staff both manage listings (see lib/auth/vendor-permissions.ts). */
+const ROLES = rolesFor("manageListings")
 
 export async function listingContext(deps: ListingDeps) {
   const session = deps.session ?? requestSessionSource
