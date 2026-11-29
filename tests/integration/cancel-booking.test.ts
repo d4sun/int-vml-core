@@ -2,6 +2,7 @@ import type { PrismaClient } from "@prisma/client"
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { ConflictError, NotFoundError } from "@/lib/errors"
 import { cancelBookingItem } from "@/lib/services/cancel-booking"
+import { getMyBooking } from "@/lib/services/my-bookings"
 import { FakeStripe } from "@/lib/stripe/fake"
 import { handleRefundUpdated } from "@/lib/webhooks/refund-updated"
 import { handleStripeWebhook } from "@/lib/webhooks/stripe"
@@ -315,5 +316,24 @@ describe("cancelling a booking item (Postgres, fake Stripe)", () => {
         .status
     ).toBe("succeeded")
     expect(await remainingOf(b.availabilityId)).toBe(5)
+  })
+})
+
+describe("the visitor's booking shows the real refund share (E3-S2-02)", () => {
+  it("uses the product's tiers, not the default, for the cancel offer", async () => {
+    const b = await bookedItem({
+      daysAhead: 5,
+      policy: {
+        cancelWindowHours: 24,
+        refundTiers: [{ minDaysBefore: 3, refundPercent: 40 }],
+      },
+    })
+
+    const booking = await getMyBooking(b.bookingId, {
+      session: session(b.touristId, b.email),
+      db: prisma,
+    })
+
+    expect(booking.items[0]!.cancelOffer).toEqual({ refundPercent: 40 })
   })
 })
