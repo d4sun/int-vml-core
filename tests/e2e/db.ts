@@ -451,3 +451,31 @@ export async function approveReviewsForListing(
     data: { status: "APPROVED" },
   })
 }
+
+/** A pending review by a visitor on a listing, for the moderation journey (E9-S3-02). */
+export async function pendingReviewFor(
+  listingId: string,
+  touristEmail: string,
+  body: string
+): Promise<string> {
+  const user = await db().user.findUniqueOrThrow({
+    where: { email: touristEmail },
+  })
+  const item = await db().bookingItem.findFirstOrThrow({
+    where: { booking: { touristUserId: user.id }, product: { listingId } },
+    select: { id: true, vendorId: true },
+  })
+  const review = await db().review.create({
+    data: {
+      bookingItemId: item.id,
+      touristUserId: user.id,
+      vendorId: item.vendorId,
+      listingId,
+      rating: 4,
+      body,
+      status: "PENDING",
+    },
+  })
+
+  return review.id
+}
