@@ -95,6 +95,11 @@ describe("the vendor's team (Postgres)", () => {
     )
 
     expect(added).toMatchObject({ userId: staff.id, role: "STAFF" })
+    // A tourist added to the team can now reach the vendor area.
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: staff.id } }))
+        .platformRole
+    ).toBe("VENDOR")
     expect(
       await prisma.vendorMember.findUniqueOrThrow({
         where: { userId_vendorId: { userId: staff.id, vendorId: v.vendorId } },
