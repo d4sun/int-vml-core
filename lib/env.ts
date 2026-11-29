@@ -1,3 +1,4 @@
+import { parseTrustedProxies } from "@/lib/security/client-ip"
 import { z } from "zod"
 
 /**
@@ -107,8 +108,20 @@ export const envSchema = z
       .trim()
       .pipe(z.url())
       .default("http://localhost:3000"),
+    // Proxies whose forwarded client addresses we trust for rate limits (X-02).
+    TRUSTED_PROXY_CIDRS: optionalString,
   })
   .superRefine((env, ctx) => {
+    try {
+      parseTrustedProxies(env.TRUSTED_PROXY_CIDRS)
+    } catch (error) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["TRUSTED_PROXY_CIDRS"],
+        message: error instanceof Error ? error.message : "Invalid list",
+      })
+    }
+
     if (env.BREVO_API_KEY && !env.EMAIL_FROM) {
       ctx.addIssue({
         code: "custom",
