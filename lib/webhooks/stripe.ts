@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from "@prisma/client"
 import { z } from "zod"
+import { errorFields, logEvent, type LogFields } from "@/lib/observability/log"
 import {
   isStripeSignatureError,
   type StripeAdapter,
@@ -34,8 +35,30 @@ export type WebhookLogger = {
 
 const consoleWebhookLogger: WebhookLogger = {
   error(message, error, meta) {
-    console.error(`[stripe-webhook] ${message}`, error, meta ?? "")
+    logEvent("error", "stripe_webhook_failed", {
+      message,
+      ...errorFields(error),
+      ...pickLogFields(meta),
+    })
   },
+}
+
+/** Only the identifiers a log needs (an event id and a type), never a payload. */
+function pickLogFields(meta: Record<string, unknown> | undefined): LogFields {
+  if (!meta) return {}
+
+  const out: LogFields = {}
+  for (const [key, value] of Object.entries(meta)) {
+    if (
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "boolean"
+    ) {
+      out[key] = value
+    }
+  }
+
+  return out
 }
 
 export type StripeWebhookDeps = {
