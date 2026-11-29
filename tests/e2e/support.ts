@@ -28,6 +28,7 @@ export type EmailKind =
   | "vendor-application"
   | "listing-approved"
   | "listing-rejected"
+  | "booking-confirmed"
 
 type OutboxMessage = {
   to: string
