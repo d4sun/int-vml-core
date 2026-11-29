@@ -1,3 +1,4 @@
+import { parseTrustedProxies } from "@/lib/security/client-ip"
 import { createAuth, prismaAuthDatabase, type Auth } from "@/lib/auth/config"
 import { getEnv } from "@/lib/env"
 import type { EmailQueue } from "@/lib/email/queue"
@@ -26,6 +27,7 @@ export function getAuth(): Auth {
     emailQueue: durableEmailQueue,
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET ?? "",
+    trustedProxies: parseTrustedProxies(env.TRUSTED_PROXY_CIDRS),
   })
 
   return globalForAuth.vmlAuth
