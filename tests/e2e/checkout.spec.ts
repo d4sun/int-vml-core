@@ -5,7 +5,13 @@ import {
   createVendorFor,
   setVendorOnboarded,
 } from "./db"
-import { createVerifiedUser, expect, signInAndWait, test } from "./support"
+import {
+  createVerifiedUser,
+  expect,
+  signInAndWait,
+  test,
+  waitForEmail,
+} from "./support"
 
 const unique = () => randomUUID().slice(0, 8)
 
@@ -39,6 +45,16 @@ test("E2E-01: a visitor adds a time, pays on the Stripe page, and the processing
   await expect(page.getByRole("status")).toContainText(
     "Your booking is confirmed"
   )
+
+  // The confirmation email is queued with the booking (E2E-01: email queued).
+  const confirmation = await waitForEmail(visitor.email, "booking-confirmed")
+  expect(confirmation.subject).toMatch(/is confirmed/)
+
+  // The booking appears in the visitor's own list (E2E-01: "my bookings").
+  await page.goto("/account/bookings")
+  await expect(
+    page.getByRole("link", { name: /Booking [0-9A-F]{8}/ })
+  ).toBeVisible()
 })
 
 test("E2E-02: a visitor who cancels on the Stripe page is offered the payment again", async ({
