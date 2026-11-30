@@ -21,6 +21,14 @@ const appEnv = {
   // unless it is asked for by name and given its own webhook secret.
   STRIPE_ADAPTER: "fake",
   STORAGE_ADAPTER: "fake",
+  // A developer's .env may point at a real bucket; blanks override it so the
+  // e2e suite always uses the fake store (blank means unset).
+  S3_ENDPOINT: "",
+  S3_BUCKET: "",
+  S3_REGION: "",
+  S3_ACCESS_KEY_ID: "",
+  S3_SECRET_ACCESS_KEY: "",
+  S3_PUBLIC_BASE_URL: "",
   STRIPE_WEBHOOK_SECRET: E2E_STRIPE_WEBHOOK_SECRET,
   NEXT_TELEMETRY_DISABLED: "1",
 }

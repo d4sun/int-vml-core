@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import { enforceSurface } from "@/lib/auth/enforce-surface"
+import { SiteChrome } from "@/components/brand/site-chrome"
 
 export const metadata: Metadata = {
   title: { default: "Vendor", template: "%s · Vendor · Visit My London" },
@@ -17,5 +18,5 @@ export default async function VendorPortalLayout({
 }) {
   await enforceSurface("vendor")
 
-  return children
+  return <SiteChrome>{children}</SiteChrome>
 }
