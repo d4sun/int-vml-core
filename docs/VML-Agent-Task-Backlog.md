@@ -212,6 +212,8 @@ flowchart LR
 
 **Use case → story map:** UC-01→E0-S1 · UC-02→E0-S2 · UC-07/08/09→E1-S1 · UC-30→E1-S2 · UC-10→E2-S1 · UC-11→E2-S2/S3 · UC-12→E3-S1 · UC-13→E3-S2 · UC-32→E3-S3 · UC-14→E4-S1 · UC-19→E4-S2 · UC-15→E5-S1 · UC-16→E5-S2 · UC-17→E6-S1 · UC-18→E6-S2 · UC-27→E7-S1 · UC-20→E8-S1 · UC-21→E9-S1 · UC-22→E9-S2 · UC-33→E9-S3 · UC-23→E10-S1 · UC-24/25/26→E10-S2.
 
+**Dashboard use cases (BL-E11; not drawn in the diagram above):** UC-40 View visitor dashboard → E11-S1 · UC-41 Manage account security → E11-S1-05 · UC-42 Export or delete my data → E11-S1-06 · UC-43 View vendor dashboard and setup checklist → E11-S2 · UC-44 View vendor schedule → E11-S2-04 · UC-45 View admin overview and queues → E11-S3 · UC-46 View audit log → E11-S3-05 · UC-47 Enter my dashboard (role router, surface switch) → E11-S0-05.
+
 ---
 
 ## 3. Cross-cutting rules (CR-n) — every task inherits these
@@ -225,6 +227,10 @@ flowchart LR
 - **CR-7 Every state transition that needs an email enqueues exactly one** retriable job.
 - **CR-8 Rate-limit auth and booking endpoints** (Postgres-backed).
 - **CR-9 No account enumeration** on register/reset/sign-in.
+- **CR-10 A dashboard number comes from the same function as its detail page** (`summarize`, `buildEarnings`, …), never a parallel query (D14).
+- **CR-11 Every dashboard panel loads and fails independently** (Suspense + error boundary) and has loading, empty and error states.
+- **CR-12 Public layouts never read `headers()`/`cookies()`**; public pages stay static/ISR.
+- **CR-13 Dashboard time windows are London days; money is integer pence; rates and deltas are computed only at render.**
 
 ---
 
@@ -483,8 +489,11 @@ Booking/checkout/webhook/refund code depends only on the `AvailabilityModule` in
 | BL-E10 | Financial oversight, refunds & disputes     | Admin     | S1–S2   | E2                          |
 | BL-E3  | Bookings, cancellation & reviews            | Tourist   | S1–S3   | E2, E6-S1, E10-S1 (for S2)  |
 | BL-E7  | Vendor team (Could)                         | Vendor    | S1      | E0                          |
+| BL-E11 | Dashboards (logged-in experience)           | all       | S0–S4   | E0, E6-S1, E3-S1, E10-S2    |
 
 **Critical path:** E0 → E8-S1 → E4 → E9-S2 → E5 → E2 → E10-S1 → E3-S2.
+
+**Dashboards (BL-E11)** sit off the critical path but before launch hardening: S0 → S2 → S3 → S1 → S4. Design: project doc _VML Dashboard Implementation Plan_ (decisions D7–D14, open decisions O-1…O-7).
 
 ---
 
@@ -514,6 +523,16 @@ Booking/checkout/webhook/refund code depends only on the `AvailabilityModule` in
 | IT-18 | Vendor A reads vendor B data             | denied                                                        |
 | IT-19 | `BookingItem.vendorId` vs product owner  | always equal; client value ignored                            |
 | IT-20 | Any amount path                          | integer pence; no float drift                                 |
+| IT-21 | Visitor overview scoping | user A's overview has none of user B's bookings, holds, trips or reviews |
+| IT-22 | Vendor overview scoping | vendor A (owner and staff) never sees vendor B's bookings, slots, earnings or reviews |
+| IT-23 | Vendor numbers reconcile | gross, commission, refunds, net equal `getVendorEarnings` totals for the same window |
+| IT-24 | Admin numbers reconcile | GMV, fees, refunded equal `getMetrics`; ledger totals agree |
+| IT-25 | London-day bucketing | a booking at 23:30 UTC in BST lands on the next London day; series sums to the range total across both clock changes |
+| IT-26 | Admin queues | counts and oldest-age match fixtures; severity thresholds apply; non-admin denied |
+| IT-27 | Vendor checklist lifecycle | steps flip correctly: apply → approve → onboard → listing → product → slot → publish |
+| IT-28 | Dashboard performance smoke | all three overviews finish within the CI budget on the 10k-booking dataset |
+| IT-29 | Staff and money | staff are denied earnings at the service, not only hidden in the UI |
+| IT-30 | Export and deletion | export has only the caller's data; deletion removes PII but keeps legally required records |
 
 ### 7.2 E2E journeys (Playwright)
 
@@ -528,6 +547,13 @@ Booking/checkout/webhook/refund code depends only on the `AvailabilityModule` in
 | E2E-07 | RBAC negative: tourist opens `/vendor`, `/admin`                                          | redirected/denied; no data                                          |
 | E2E-08 | Two tourists race the last slot                                                           | one confirms, other sees "just sold out"                            |
 | E2E-09 | Webhook-authoritative confirm (drop redirect)                                             | booking confirms via webhook                                        |
+| E2E-10 | Role landing: tourist, vendor, admin sign in → `/dashboard` | each lands on their own home; header shows the account menu |
+| E2E-11 | Visitor dashboard: next booking + review prompt → submit review | review shows as Pending under `/account/reviews` |
+| E2E-12 | Vendor first run: approved vendor, checklist, fake onboarding, listing/product/slots | steps tick in order |
+| E2E-13 | Vendor day to day: Today panel, mark an ended booking fulfilled | leaves "To close out"; panels update |
+| E2E-14 | Admin ops: queue counts; approve a vendor and a listing; refund | counts drop; refund appears in the Refunded KPI |
+| E2E-15 | Responsive + a11y on the three homes at 375px | no horizontal overflow; drawer works by keyboard; no serious/critical axe findings |
+| E2E-16 | RBAC negative: tourist → `/vendor`, `/admin`; vendor → `/admin` | 404; nav never lists an unavailable surface |
 
 The e2e suite lives in `tests/e2e/` (Playwright, `pnpm test:e2e`, CI job `e2e`). E0-S1-07 added the auth journeys and E2E-07; the other numbered journeys above are built up as their stories land (see task cards), and **X-01** closes any that remain.
 
@@ -557,14 +583,19 @@ Pick the first unchecked story whose dependencies are `[x]`; work its tasks top-
 | 16  | E1-S2  | Save to trip & itinerary                     | [x]    |
 | 17  | E6-S1  | Manage incoming bookings                     | [x]    |
 | 18  | E3-S1  | View my bookings                             | [x]    |
-| 19  | E10-S1 | Refund + transfer reversal                   | [ ]    |
-| 20  | E3-S2  | Cancel within policy                         | [ ]    |
-| 21  | E6-S2  | Earnings & payout status                     | [ ]    |
-| 22  | E3-S3  | Leave a review                               | [ ]    |
-| 23  | E9-S3  | Moderate reviews                             | [ ]    |
-| 24  | E10-S2 | Oversight, reconciliation, disputes, metrics | [ ]    |
-| 25  | E7-S1  | Vendor team (Could)                          | [ ]    |
-| 26  | X      | Remaining e2e journeys & hardening           | [ ]    |
+| 19  | E10-S1 | Refund + transfer reversal                   | [x]    |
+| 20  | E3-S2  | Cancel within policy                         | [x]    |
+| 21  | E6-S2  | Earnings & payout status                     | [x]    |
+| 22  | E3-S3  | Leave a review                               | [x]    |
+| 23  | E9-S3  | Moderate reviews                             | [x]    |
+| 24  | E10-S2 | Oversight, reconciliation, disputes, metrics | [x]    |
+| 25  | E7-S1  | Vendor team (Could)                          | [x]    |
+| 26  | E11-S0 | Dashboard foundations (shell, chrome split)  | [ ]    |
+| 27  | E11-S2 | Vendor dashboard                             | [ ]    |
+| 28  | E11-S3 | Admin dashboard                              | [ ]    |
+| 29  | E11-S1 | Visitor dashboard                            | [ ]    |
+| 30  | E11-S4 | Dashboard quality gate (a11y, perf, RBAC)    | [ ]    |
+| 31  | X      | Remaining e2e journeys & hardening           | [~]    |
 
 ---
 
@@ -964,11 +995,91 @@ Test cases: TC-E7S1-01 owner adds staff → `VendorMember(STAFF)` · -02 staff a
 
 ---
 
+### BL-E11 — Dashboards (logged-in experience)
+
+_Design, decisions D7–D14 and open decisions O-1…O-7: project doc **VML Dashboard Implementation Plan**. Read-mostly composition over existing services; no new tables, only indexes. Honour CR-10…CR-13. Panels must reuse the existing service named in the card (do not re-derive its numbers)._
+
+**Order:** S0 → S2 → S3 → S1 → S4. Priority: **M**ust unless marked _(Should)_ / _(Could)_. Cut _(Should)_ and _(Could)_ first.
+
+#### E11-S0 — Dashboard foundations _(enabler; UC-47)_
+
+_As the team, we want one shell and shared primitives so every role home is built the same way._
+
+| Task | Deliverables | Tests | Done-when |
+| ---- | ------------ | ----- | --------- |
+| **E11-S0-01** Chrome split | Move `SiteHeader`/`SiteFooter` from `app/layout.tsx` into `app/(www)/layout.tsx`; move `app/page.tsx` into `(www)`; add `app/(account)/` group; give `app/vendor/apply` its own site-chrome layout; root layout keeps html/body/fonts/theme only. **No URL changes** | U: route-inventory snapshot (routes before = after). E: public pages show site chrome; `/vendor/apply` shows site chrome; all existing e2e pass | no URL changed; existing suites green |
+| **E11-S0-02** Nav config + status map | `lib/dashboard/nav.ts` `navFor(surface, ctx)` using `vendorCan()`; `lib/dashboard/status.ts` status→label/tone/meaning; `--vml-amber` token in `globals.css` | U: TC-E11S0-01 admin sees Admin+Visitor only · -02 staff has no Team / Payout setup / Earnings · -03 owner sees all · -04 every status enum value has a mapping (exhaustive) | single source for nav and tones |
+| **E11-S0-03** Shell + primitives | `components/dashboard/`: `DashboardShell`, `PageHeader`, `Panel`, `PanelBoundary`, `StatCard`/`KpiStrip`, `AttentionList`, `ChecklistCard`, `StatusBadge`, `DataTable`, `RangePicker`, `Sparkline`/`BarSeries` (server SVG with text alternative), `EmptyState`, `Banner`; replace `vendor-status-badge` and `listing-status-badge`; apply shell to `/vendor/(portal)`, `/admin`, `(account)` | U: delta/countdown formatters. E: shell renders on all three surfaces; mobile drawer works by keyboard; `noindex` on all dashboard layouts | shell in use; no page loses content |
+| **E11-S0-04** Session-aware header | `AccountMenu` client island in `SiteHeader` using `authClient.useSession()` (Sign in / Register; or menu: Dashboard, My bookings, Trips, Vendor portal/Admin by role, "Become a vendor", Sign out). Time-boxed spike on Next 16's static-shell-with-dynamic-hole approach (read `node_modules/next/dist/docs/` first); fall back to the client island | E: signed-out and signed-in menus per role. CI step: `next build` route table keeps `/`, `/explore` and listing pages static/ISR (CR-12) | account state visible; public pages still static |
+| **E11-S0-05** Role router + redirect | `/dashboard` (signed-out → `/sign-in?next=/dashboard`; else redirect by `platformRole`); `enforceAuthenticated(returnTo)` mirroring `enforceSurface`; sign-in default destination `/dashboard`; keep `lib/auth/redirect.ts` validation | I/E: TC-E11S0-05 tourist→`/account`, vendor→`/vendor`, admin→`/admin` · -06 signed-out keeps `next` · -07 external `next` ignored. E: E2E-10 | one entry point |
+| **E11-S0-06** Indexes + demo seed | Migration `dashboard_indexes` (Booking `[status,createdAt]` and `[touristUserId,createdAt]` replacing `[touristUserId]`; BookingItem `[vendorId,status]`; Listing `[vendorId,status]`; Review `[status,createdAt]` and `[vendorId,status]`; Transfer and Refund `[status,createdAt]`; Dispute `[status]`; Hold `[userId,expiresAt]`; Vendor `[status,createdAt]`) — **keep only those `EXPLAIN` shows the planner using on the 10k dataset**; `prisma/seed-dashboard.ts` (idempotent): visitors with bookings in every status, a vendor mid-onboarding, a busy vendor, pending queues, a failed transfer, an open dispute, plus a flag-gated 10k-booking perf dataset | I: `prisma migrate status` clean; seed idempotent | panels have data in dev and e2e; indexes justified in PR |
+
+Test cases: TC-E11S0-01…-07 as above.
+
+#### E11-S2 — Vendor dashboard _(UC-43, UC-44)_
+
+_As a vendor, I want to see whether I can sell, what is happening today and what to do next._
+
+**Acceptance:** `/vendor` shows readiness banner (reusing `getPayoutSetup`), setup checklist (hidden when complete), 30-day KPIs with previous-period deltas, Today, To close out (inline fulfil/no-show), Upcoming 7 days, Listings needing attention, Earnings snapshot with payout status, Recent reviews · every number comes from the function its detail page uses (CR-10) · staff see no money panels (O-3) · each panel fails alone (CR-11).
+
+| Task | Deliverables | Tests | Done-when |
+| ---- | ------------ | ----- | --------- |
+| **E11-S2-01** Overview service | `lib/dashboard/vendor.ts` `getVendorOverview({ range, activeVendorId? })`; pure `buildChecklist`, `fillRate`, `previousPeriod`; reuses `buildEarnings`/`getVendorEarnings`, `getPayoutSetup`, `listVendorBookings`; vendor from membership (CR-2); `activeVendorId` validated against memberships | U: checklist, fill rate, deltas. I: IT-22, IT-23, IT-27, TC-E11S2-01 fill rate ignores closed and future slots · -02 a published listing with no future open slot is flagged · -03 refunds reduce net in the period they were made | scoped; reconciles to the penny |
+| **E11-S2-02** `/vendor` page | Panels per plan §6.3 with skeletons, empty states and `PanelBoundary`; inline actions call `markFulfilled`/`markNoShow`; owner-only CTAs (staff see "ask the owner") | E: E2E-12, E2E-13 | first-run and day-to-day both work |
+| **E11-S2-03** `viewEarnings` permission | Add `viewEarnings: ["OWNER"]` to `VENDOR_PERMISSIONS`; enforce in `getVendorEarnings` and the overview; nav hides Earnings for staff. **Log as a deviation** (changes existing behaviour) | I: IT-29. U: matrix incl. new action | staff denied at the service |
+| **E11-S2-04** Schedule page _(Should; UC-44)_ | `/vendor/schedule` week view: slots, booked/capacity, link to slot management | I: scoping (IT-22 style). E: week navigation | links reach slot management |
+| **E11-S2-05** Vendor reviews page _(Should)_ | `/vendor/reviews` read-only: approved reviews + rating summary | I: only own vendor's, approved only | |
+| **E11-S2-06** Vendor switcher _(Could; blocked on D6)_ | top-bar switcher shown only with >1 membership; selection re-validated server-side every request | I: TC-E11S2-04 forged vendor id or cookie ignored (CR-2) | |
+
+#### E11-S3 — Admin dashboard _(UC-45, UC-46)_
+
+_As an admin, I want one page that shows what is waiting and how the platform is doing._
+
+**Acceptance:** `/admin` shows priority-sorted attention queues (vendors, listings, reviews, disputes, failed/stuck transfers, refund problems, stuck pending bookings) with count, oldest age and severity from named constants · KPIs (GMV, fees, refunded, bookings, average booking, refund rate) with previous-period deltas from `summarize`/`getMetrics` · daily series · supply snapshot · top-5 vendors/listings · recent audit activity · range via `?from&to` (London days).
+
+| Task | Deliverables | Tests | Done-when |
+| ---- | ------------ | ----- | --------- |
+| **E11-S3-01** Overview service | `lib/dashboard/admin.ts`, `attention.ts` (types, `severityForAge`, thresholds), `range.ts` (`previousPeriod`); `requireAdmin` first | U: severity, `pctDelta`, `previousPeriod`. I: IT-24, IT-26 (non-admin denied) | one source of truth |
+| **E11-S3-02** Daily series | `lib/dashboard/series.ts` `getDailySeries` (raw SQL, `date_trunc('day', "createdAt" AT TIME ZONE 'Europe/London')`), zero-filled | U: zero-fill. I: IT-25 | series total = range total |
+| **E11-S3-03** `/admin` page | Queues, KPI strip, series (SVG + text alternative), supply snapshot, top-5s, activity feed, `RangePicker`; nav badges for queue counts | E: E2E-14 | approve → count drops |
+| **E11-S3-04** System health _(Should)_ | Chips: last `WebhookEvent.processedAt` (warn if none in 24h in live mode), failed jobs and queue depth **via the pg-boss API, not its tables**, last reconciliation run | I: fake clock thresholds | no direct `pgboss.*` reads |
+| **E11-S3-05** Audit log page _(Should; UC-46)_ | `/admin/audit` paged, filter by `entityType` and actor, newest first | I: ordering, filters, admin-only | |
+
+#### E11-S1 — Visitor dashboard _(UC-40, UC-41, UC-42)_
+
+_As a visitor, I want a home that shows my next experience and what needs my attention._
+
+**Acceptance:** `/account` shows verify-email banner (when unverified), next experience, needs-attention (complete payment, review prompts, refunds in progress), upcoming bookings, basket with expiry, trips, vendor-application card · only the caller's data (CR-1) · `/account/bookings` has Upcoming/Past/Cancelled tabs · `/trips` lives inside the shell with unchanged URLs.
+
+| Task | Deliverables | Tests | Done-when |
+| ---- | ------------ | ----- | --------- |
+| **E11-S1-01** Overview service | `lib/dashboard/visitor.ts` `getVisitorOverview()` (one `listMyBookings` call; trips, holds, application status; pure builders) | U: builders. I: IT-21, TC-E11S1-01 next booking is the earliest future confirmed item · -02 cancelled/refunded excluded · -03 "Complete payment" only while the checkout link is live | scoped, typed DTO, ≤5 queries |
+| **E11-S1-02** `/account` page | Panels per plan §5.2, banners, empty states | E: E2E-11 | useful with no data |
+| **E11-S1-03** Bookings tabs | `?tab=upcoming\|past\|cancelled`, `?page`, shell frame on `/account/bookings` and `[id]` | I: tab filters. E | URL-driven |
+| **E11-S1-04** Reviews page | `/account/reviews`: own reviews with status + reviewable items | I: TC-E11S1-04 only own reviews · -05 reviewable list matches `reviewable` | links to existing review form |
+| **E11-S1-05** Security page _(UC-41)_ | `/account/security`: change password; list/revoke other sessions via Better Auth; rate-limited (CR-8) | I: TC-E11S1-06 wrong current password rejected · -07 revoking another session keeps the current one. E | |
+| **E11-S1-06** Privacy page _(Should; UC-42)_ | `/account/privacy`: JSON export of own data; deletion request handled per O-5 | I: IT-30 | legal sign-off recorded in §11 |
+| **E11-S1-07** Trips in shell | Move `/trips` and `/trips/[id]` under `(account)`; URLs unchanged | E: existing trip e2e unchanged | |
+
+#### E11-S4 — Dashboard quality gate
+
+| Task | Deliverables | Tests | Done-when |
+| ---- | ------------ | ----- | --------- |
+| **E11-S4-01** Accessibility + responsive | axe on the three homes and the shell; keyboard drawer; 375px no horizontal overflow; dark-mode review of dashboard tokens incl. `--vml-amber` | E: E2E-15 | no serious/critical axe findings |
+| **E11-S4-02** Performance | Per-panel timing as Sentry spans; budget: panel p95 < 300ms on the 10k dataset, shell streams < 200ms, no layout shift; optional short admin cache only if budget missed (read Next 16 caching docs first) | I: IT-28 | budget met |
+| **E11-S4-03** RBAC sweep | Extend E2E-07 to cover every dashboard route and the nav lists | E: E2E-16 | no unavailable surface listed or reachable |
+
+**Known deviations to log in §11 when these land:** `viewEarnings` changes `getVendorEarnings` behaviour for staff (E11-S2-03); the chrome split moves files with no URL change (E11-S0-01); any index dropped after `EXPLAIN` (E11-S0-06).
+
+**Exit gate (M4b):** each role signs in and lands on a role-appropriate home that shows what needs their action and last-30-day numbers matching the detail pages to the penny; 375px works with no serious axe findings; panels meet the budget on the 10k dataset; public pages remain static/ISR.
+
+---
+
 ### X — Remaining e2e journeys & hardening
 
 | Task                              | Deliverables                                                                                                                    | Tests              | Done-when                |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------ | ------------------------ |
-| **X-01** Close journey gaps       | implement any of E2E-01..09 not yet covered by their stories                                                                    | E                  | all nine pass in CI      |
+| **X-01** Close journey gaps       | implement any of E2E-01..16 not yet covered by their stories                                                                    | E                  | all sixteen pass in CI      |
 | **X-02** Security pass            | review CR-1/2/8/9 across routes; check rate-limit header handling behind proxy (Coolify/Traefik `x-forwarded-for`); CSP/headers | I/E negative tests | findings fixed or logged |
 | **X-03** Observability & ops docs | structured logging, Sentry hook, runbook for webhook replay and reconciliation                                                  | —                  | docs merged              |
 
@@ -1249,6 +1360,7 @@ Test cases: TC-E7S1-01 owner adds staff → `VendorMember(STAFF)` · -02 staff a
 | 2026-11-28 | E6-S2-02      | **Earnings page** (`/vendor/earnings`, linked from the vendor home). Shows all-time totals (gross, commission, refunds, net) and a row per London month. E2E: a £15.00 sale with £1.50 commission shows £13.50 net. | The e2e checks the fixture's numbers as the card asks; it does not cover the refund formula question above. | none | none |
 | 2026-11-29 | E7-S1-01      | **Team service and permission matrix.** `lib/auth/vendor-permissions.ts` holds every vendor role rule in one table; listings and onboarding now read it instead of their own lists. `lib/services/vendor-team.ts`: an owner adds an existing, verified account as STAFF (conflict if already a member, not found if unverified) and removes staff. Only owners manage the team, and an owner cannot be removed through this path. Each change is audited. | The card's "invite links an existing user" is a direct add by email of a verified account: there is no invitation email or accept step yet. | No UI yet (E7-S1-02). | none |
 | 2026-11-29 | E7-S1-02      | **Team page** (`/vendor/team`, linked from the vendor home). Owners see the members, add an existing verified account as staff, and remove staff. Anyone else who opens it sees "Only the owner ... can manage the team". Adding someone now also gives a tourist the VENDOR platform role, which the vendor area needs; without it an added staff member could not reach the portal. Admin accounts are left unchanged. | The card's "owner-only" is enforced by the service and shown on the page; the page does not hide the link from staff, it shows the notice instead. | No invitation or accept step. | none |
+| 2026-11-30 | (status)      | **Status sync (2026-11-30).** §8 updated: E10-S1 (PRs #82 to #90), E10-S2 (PRs #91 to #94), E6-S2 (PR #95), E3-S2 (PRs #102, #103), E3-S3 (PRs #104, #105), E9-S3 (PR #106) and E7-S1 (PRs #96, #97) are `[x]`. E5-S2 stays `[~]` because E5-S2-04 (UI) was declined. **Also merged in the same stretch:** the status sync and decisions docs (#81, #101), the flagship e2e (#80), and X-01, X-02 and X-03 (PRs #98 to #100). **Still open:** E2E-10 to E2E-16 (dashboards, not in this copy of the backlog), and the decisions D2 and D4 are recorded in §12.1 as decided. **Owner follow-ups:** the vendor net-earnings formula (E6-S2-01), a test-mode run of the real Stripe adapter, error tracking (Sentry) not yet chosen, no Content-Security-Policy, and `TRUSTED_PROXY_CIDRS` to set at deployment. | Recorded from the merged PRs on `develop`. | none | none |
 | 2026-11-27 | (status)      | Status sync: every task whose PR has merged to `develop` is now `[x]` (E0-S1-04 to -07 on PRs #13 to #15 and #24; E5-S1-01 to -03 on PRs #42 to #44), and the E5-S1 story row is `[x]`. E5-S2 stays `[~]` because E5-S2-01 to -03 are still in open PRs #45 to #47 and E5-S2-04 is not started.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 2026-11-27 | E1-S1-01      | **Migration `listing_search_vector`:** `Listing.search` is a **generated** `tsvector` column (title weight A, description weight B, English config) with a GIN index `Listing_search_idx`. The database maintains it, so it cannot drift from the text. `lib/search/service.ts` (`searchListings`) finds candidate ids in SQL with AND-combined conditions (status PUBLISHED, vendor APPROVED, optional text via `websearch_to_tsquery`, category slug, price range over **active** products), then loads the rows through `publiclyVisibleListingWhere({ id: { in } })`, so the single visibility definition still guards what is returned. Ranking: text relevance then title; without text, title order. Pagination is 24 per page with a separate count. | Input is validated by `lib/validation/search.ts`: trimmed text up to 100 characters, blank means no filter, integer pence 0 to 1,000,000, a minimum above the maximum refused on the maximum field, page 1 to 1000. | **Prisma cannot model a generated column or a GIN index on an `Unsupported` type cleanly.** The schema declares `search Unsupported("tsvector")?` and `@@index([search(ops: raw("tsvector_ops"))], type: Gin, map: "Listing_search_idx")` so the client ignores the field and the index is known. Even so, `prisma migrate diff` still proposes `ALTER COLUMN "search" DROP DEFAULT` (a generated column has no default), a known Prisma quirk. Deploys use `prisma migrate deploy`, which applies the migration SQL and is unaffected. **Future `migrate dev` runs will try to emit that `DROP DEFAULT`; delete it from any generated migration (it would fail on a generated column).** |
 | 2026-11-27 | E1-S1-02      | **Date filter** (`date`, YYYY-MM-DD London calendar day, validated as a real date): a listing matches when one of its active products has a slot that starts on that London day, is not closed, has `remaining > 0`, and starts **after the product's own `bookingCutoffHours` measured from now in UTC** (`policy` JSON; missing means 0). `londonDayBounds` (`lib/time/london.ts`) turns the London day into UTC bounds, so BST and GMT days are right. | This is in the same SQL candidate query as E1-S1-01, so every filter still ANDs with visibility. | The card says "join to future Availability"; the cutoff reads the product's own policy, as the cart and checkout will, so one rule governs both. The date applies to slots only and does not change which price filter matches (price still reads active products). |
@@ -1298,3 +1410,4 @@ Until that is decided, no task may add an `Event` model.
 - `DATE_RANGE`, `TABLE`, `PASS` product kinds stay in the enum but have no UI or availability logic.
 - PostGIS stays deferred; bounding-box maths is done in SQL/JS.
 - Vendor team (E7) stays "Could".
+- Dashboards (E11) exclude: notification inbox, real-time updates, report builder/CSV export, admin user management, saved filters, recommendations, charting library.
