@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import type { ReactNode } from "react"
 import { enforceSurface } from "@/lib/auth/enforce-surface"
+import { SiteChrome } from "@/components/brand/site-chrome"
 
 export const metadata: Metadata = {
   title: { default: "Admin", template: "%s · Admin · Visit My London" },
@@ -15,5 +16,5 @@ export default async function AdminLayout({
 }) {
   await enforceSurface("admin")
 
-  return children
+  return <SiteChrome>{children}</SiteChrome>
 }

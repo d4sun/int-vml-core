@@ -4,12 +4,12 @@ import { ConflictError, NotFoundError } from "@/lib/errors"
 import { cancelBookingItem } from "@/lib/services/cancel-booking"
 import { getMyBooking } from "@/lib/services/my-bookings"
 import { FakeStripe } from "@/lib/stripe/fake"
-import { handleRefundUpdated } from "@/lib/webhooks/refund-updated"
-import { handleStripeWebhook } from "@/lib/webhooks/stripe"
+import { refundUpdatedHandler } from "@/lib/webhooks/refund-updated"
 import {
   RecordingTransactionalQueue,
   TEST_APP_URL,
 } from "../helpers/recording-transactional-queue"
+import { handleStripeWebhook } from "@/lib/webhooks/stripe"
 import { createTestPrismaClient, truncatePublicSchema } from "../helpers/db"
 
 let prisma: PrismaClient
@@ -307,7 +307,12 @@ describe("cancelling a booking item (Postgres, fake Stripe)", () => {
     await handleStripeWebhook(ev.rawBody, ev.signature, {
       stripe,
       db: prisma,
-      handlers: { "refund.updated": handleRefundUpdated },
+      handlers: {
+        "refund.updated": refundUpdatedHandler({
+          emailQueue: new RecordingTransactionalQueue(),
+          appUrl: TEST_APP_URL,
+        }),
+      },
       logger: { error() {} },
     })
 
